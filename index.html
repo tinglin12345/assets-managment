@@ -19531,6 +19531,11 @@ window.STORY_EST = {
     '.pxZoom.on{display:flex}',
     '.pxZoom img{max-width:100%;max-height:100%;border-radius:6px;',
       'box-shadow:0 10px 40px rgba(0,0,0,.5)}',
+    /* 抽屉里的步骤标题区。沿用流程图原有的 .drawerMeta 样式，
+       所以这里只补标题和正文的间距。 */
+    '.pxStepHead h2{margin:0 32px 4px 0;font-size:18px;line-height:1.3}',
+    '.pxStepBody{margin:10px 0 2px;padding:9px 10px;border-left:3px solid #20252b;',
+      'background:#f5f7f8;font-size:11px;line-height:1.6;white-space:pre-wrap}',
   ].join('');
   document.head.appendChild(css);
 
@@ -19547,12 +19552,14 @@ window.STORY_EST = {
      看静态图之外还能真的点一遍。 */
   var PROTO = 'CKFM_asset_prototype.html';
 
-  function render(sceneId, i){
-    var box = document.getElementById('singleDetail');
-    if(!box) return;
-    var old = box.querySelector('.pxWrap');
-    if(old) old.remove();
+  /* 往哪渲。
+     原来挂在 #singleDetail 上，但那个容器在页面里根本不存在 ——
+     整个文件只有 showSingleStep 读它一处，没有任何地方创建它，
+     所以 showSingleStep 一直读到 null 就 return，挂在它后面的截图也一起空转。
+     真正会显示的是抽屉：#drawer 里的 #detail，由 showDrawer() 打开。 */
+  function box(){ return document.getElementById('detail'); }
 
+  function build(sceneId, i){
     var key = sceneId + ':' + i;
     var wrap = document.createElement('div');
     wrap.className = 'pxWrap';
@@ -19561,8 +19568,7 @@ window.STORY_EST = {
     if(!k){
       wrap.innerHTML = '<div class="pxNone"><b>原型这一步没有对应页面。</b><br>'
         + (SHOT_NONE[key] || '') + '</div>';
-      box.appendChild(wrap);
-      return;
+      return wrap;
     }
     var m = SHOT_META[k] || { n:k, q:'' };
     var head = document.createElement('div');
@@ -19572,7 +19578,8 @@ window.STORY_EST = {
     var btn = document.createElement('button');
     btn.className = 'pxOpen';
     btn.textContent = '打开实际页面 \u2197';
-    btn.addEventListener('click', function(){
+    btn.addEventListener('click', function(ev){
+      ev.stopPropagation();
       window.open(PROTO + '?' + m.q, '_blank');
     });
     head.appendChild(btn);
@@ -19587,21 +19594,85 @@ window.STORY_EST = {
       zoom.classList.add('on');
     });
     wrap.appendChild(im);
-    box.appendChild(wrap);
+    return wrap;
   }
 
-  /* 包住原来的 showSingleStep：先让它渲完步骤详情，再追加截图。
-     不改它的实现 —— 那个函数里还管着选中态和别的渲染。 */
-  var orig = window.showSingleStep;
-  if(typeof orig === 'function'){
-    window.showSingleStep = function(i){
-      var r = orig.apply(this, arguments);
-      try{ render(window.activeScenario, i); }catch(e){}
-      return r;
+  /* 渲到抽屉里，并把抽屉打开。
+     step 的标题和动作描述由这里自己拼 —— 不能依赖 showSingleStep，
+     它写的是那个不存在的容器。 */
+  function render(sceneId, i, stepInfo){
+    var b = box();
+    if(!b) return false;
+    var old = b.querySelector('.pxWrap');
+    if(old) old.remove();
+    var oldH = b.querySelector('.pxStepHead');
+    if(oldH) oldH.remove();
+
+    /* 抽屉可能正显示别的内容（节点详情），所以每次都重建这一屏 */
+    b.innerHTML = '';
+    var hd = document.createElement('div');
+    hd.className = 'pxStepHead';
+    var title = (stepInfo && stepInfo.title) || ('第 ' + (i+1) + ' 步');
+    hd.innerHTML = '<h2>' + title + '</h2>'
+      + '<div class="drawerMeta"><span>场景 ' + sceneId + '</span>'
+      + '<span>第 ' + (i+1) + ' 步</span>'
+      + ((stepInfo && stepInfo.role) ? '<span>' + stepInfo.role + '</span>' : '')
+      + '</div>'
+      + ((stepInfo && stepInfo.detail)
+          ? '<div class="pxStepBody">' + stepInfo.detail + '</div>' : '');
+    b.appendChild(hd);
+    b.appendChild(build(sceneId, i));
+
+    if(typeof window.showDrawer === 'function') window.showDrawer();
+    else {
+      var dr = document.getElementById('drawer');
+      var mk = document.getElementById('drawerMask');
+      if(dr) dr.classList.add('open');
+      if(mk) mk.classList.add('open');
+    }
+    return true;
+  }
+
+  /* 从点中的节点上把标题、角色、说明抠出来 —— 抽屉里要有上下文，
+     光给一张图不知道这是哪一步。 */
+  function infoFromNode(el){
+    if(!el) return null;
+    var strong = el.querySelector('strong');
+    var small = el.querySelector('small');
+    var roleEl = el.querySelector('.nodeRole');
+    return {
+      title: strong ? strong.textContent.trim() : '',
+      detail: small ? small.textContent.trim() : '',
+      role: roleEl ? roleEl.textContent.trim() : '',
     };
   }
+
+  /* 用捕获阶段的事件委托接管步骤节点的点击。
+     不再去包 showSingleStep —— 那个函数本身是死的（容器不存在），
+     包它等于把截图也接到一条死路上。 */
+  document.addEventListener('click', function(ev){
+    var el = ev.target.closest
+      ? ev.target.closest('.swimNode[data-step], .stepBox[data-step]') : null;
+    if(!el) return;
+    /* 编辑态下不抢点击，让原来的编辑交互照常工作 */
+    if(window.blueprintEditing) return;
+    /* 节点里的角色徽标、分支按钮各有自己的点击，别抢 */
+    if(ev.target.closest('.nodeRole, .decisionBox, .extraBranchLinks, .bpElDel, .bpMove')) return;
+
+    var i = Number(el.dataset.step);
+    if(isNaN(i)) return;
+    var scene = window.activeScenario;
+    if(!scene) return;
+
+    /* 选中态照旧 */
+    document.querySelectorAll('.stepBox,.swimNode').forEach(function(b2){
+      b2.classList.toggle('selected', Number(b2.dataset.step) === i);
+    });
+    render(scene, i, infoFromNode(el));
+  }, true);
+
   window.__FLOW_SHOTS = { img:SHOT_IMG, meta:SHOT_META, map:SHOT_MAP,
-    none:SHOT_NONE, render:render };
+    none:SHOT_NONE, render:render, build:build };
 })();
 /* FLOW_SHOTS END */
 </script>
