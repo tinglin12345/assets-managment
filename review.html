@@ -2,7 +2,7 @@
 <html lang="zh-CN"><head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>云管家固定资产 · 交互式建档蓝图（review 057ed897）</title>
+<title>云管家固定资产 · 交互式建档蓝图（review 85089614）</title>
 <style>
 :root{
   --ink:#20252b;--muted:#66707a;--line:#d7dde3;--line-strong:#27384b;
@@ -19654,7 +19654,12 @@ window.STORY_EST = {
 
     var i = Number(el.dataset.step);
     if(isNaN(i)) return;
-    var scene = window.activeScenario;
+
+    /* 场景 id 从 DOM 上读，不读 window.activeScenario ——
+       那个变量在闭包里，window 上取到的是 undefined。
+       泳道容器自带 data-scene，这是唯一可靠的来源。 */
+    var sec = el.closest('.swimSection[data-scene], [data-scene]');
+    var scene = sec ? sec.getAttribute('data-scene') : null;
     if(!scene) return;
 
     /* 选中态照旧 */
